@@ -1,55 +1,99 @@
 from pathlib import Path
 
-import pandas as pd
 import joblib
+import pandas as pd
 
-# NSL-KDD column names
-columns = [
-    "duration", "protocol_type", "service", "flag", "src_bytes", "dst_bytes",
-    "land", "wrong_fragment", "urgent", "hot", "num_failed_logins",
-    "logged_in", "num_compromised", "root_shell", "su_attempted", "num_root",
-    "num_file_creations", "num_shells", "num_access_files", "num_outbound_cmds",
-    "is_host_login", "is_guest_login", "count", "srv_count", "serror_rate",
-    "srv_serror_rate", "rerror_rate", "srv_rerror_rate", "same_srv_rate",
-    "diff_srv_rate", "srv_diff_host_rate", "dst_host_count", "dst_host_srv_count",
-    "dst_host_same_srv_rate", "dst_host_diff_srv_rate", "dst_host_same_src_port_rate",
-    "dst_host_srv_diff_host_rate", "dst_host_serror_rate", "dst_host_srv_serror_rate",
-    "dst_host_rerror_rate", "dst_host_srv_rerror_rate", "label", "difficulty"
+COLUMNS = [
+    "duration",
+    "protocol_type",
+    "service",
+    "flag",
+    "src_bytes",
+    "dst_bytes",
+    "land",
+    "wrong_fragment",
+    "urgent",
+    "hot",
+    "num_failed_logins",
+    "logged_in",
+    "num_compromised",
+    "root_shell",
+    "su_attempted",
+    "num_root",
+    "num_file_creations",
+    "num_shells",
+    "num_access_files",
+    "num_outbound_cmds",
+    "is_host_login",
+    "is_guest_login",
+    "count",
+    "srv_count",
+    "serror_rate",
+    "srv_serror_rate",
+    "rerror_rate",
+    "srv_rerror_rate",
+    "same_srv_rate",
+    "diff_srv_rate",
+    "srv_diff_host_rate",
+    "dst_host_count",
+    "dst_host_srv_count",
+    "dst_host_same_srv_rate",
+    "dst_host_diff_srv_rate",
+    "dst_host_same_src_port_rate",
+    "dst_host_srv_diff_host_rate",
+    "dst_host_serror_rate",
+    "dst_host_srv_serror_rate",
+    "dst_host_rerror_rate",
+    "dst_host_srv_rerror_rate",
+    "label",
+    "difficulty",
 ]
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 MODELS_DIR = BASE_DIR / "models"
 
-# Load saved model and columns
-model = joblib.load(MODELS_DIR / "intrusion_model.pkl")
-model_columns = joblib.load(MODELS_DIR / "model_columns.pkl")
 
-# Load test data
-df = pd.read_csv(DATA_DIR / "test.csv", names=columns)
+def load_test_data(csv_path):
+    return pd.read_csv(csv_path, names=COLUMNS)
 
-# Keep original labels for comparison
-true_labels = df["label"].apply(lambda x: "normal" if x == "normal" else "attack")
 
-# Drop unused columns
-df = df.drop("difficulty", axis=1)
+def prepare_features(dataset, model_columns):
+    actual_labels = dataset["label"].apply(
+        lambda value: "normal" if value == "normal" else "attack"
+    )
+    features = dataset.drop(columns=["label", "difficulty"])
+    features = pd.get_dummies(features)
+    features = features.reindex(columns=model_columns, fill_value=0)
+    return actual_labels, features
 
-# Remove label from features
-X = df.drop("label", axis=1)
 
-# One-hot encode
-X = pd.get_dummies(X)
+def build_preview(actual_labels, predicted_labels, rows=20):
+    preview = pd.DataFrame(
+        {
+            "Actual": actual_labels,
+            "Predicted": predicted_labels,
+        }
+    )
+    preview["Match"] = preview["Actual"] == preview["Predicted"]
+    preview["Match"] = preview["Match"].map({True: "Yes", False: "No"})
+    return preview.head(rows).rename_axis("Row").reset_index()
 
-# Match training columns
-X = X.reindex(columns=model_columns, fill_value=0)
 
-# Predict
-predictions = model.predict(X)
+def main():
+    model = joblib.load(MODELS_DIR / "intrusion_model.pkl")
+    model_columns = joblib.load(MODELS_DIR / "model_columns.pkl")
 
-# Show first 20 predictions
-results = pd.DataFrame({
-    "Actual": true_labels,
-    "Predicted": predictions
-})
+    test_df = load_test_data(DATA_DIR / "test.csv")
+    actual_labels, features = prepare_features(test_df, model_columns)
+    predictions = model.predict(features)
+    preview = build_preview(actual_labels, predictions)
 
-print(results.head(20))
+    print("Prediction preview for data/test.csv:\n")
+    print(preview.to_string(index=False))
+    print(f"\nRecords scored: {len(predictions)}")
+    print("Use train_model.py to view full metrics and the confusion matrix image.")
+
+
+if __name__ == "__main__":
+    main()
